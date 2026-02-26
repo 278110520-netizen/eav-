@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>简易计算器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'calc-bg': '#1e1e1e',
+                        'calc-display': '#2d2d2d',
+                        'calc-button': '#3d3d3d',
+                        'calc-button-function': '#ff9500',
+                        'calc-button-operation': '#505050',
+                        'calc-button-active': '#5a5a5a',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .calc-button {
+                @apply flex items-center justify-center rounded-full text-white text-2xl font-semibold 
+                       shadow-md transition-all duration-100 active:scale-95 active:bg-calc-button-active;
+            }
+            .calc-button-operation {
+                @apply bg-calc-button-operation;
+            }
+            .calc-button-function {
+                @apply bg-calc-button-function;
+            }
+            .calc-button-number {
+                @apply bg-calc-button;
+            }
+            .calc-display {
+                @apply bg-calc-display text-white text-right p-4 rounded-lg overflow-hidden;
+            }
+            .history-item {
+                @apply py-2 border-b border-gray-700 text-gray-300 flex justify-between;
+            }
+            .history-expression {
+                @apply text-sm;
+            }
+            .history-result {
+                @apply text-lg font-semibold text-white;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 h-screen flex flex-col">
+    <!-- 标题栏 -->
+    <header class="bg-calc-bg p-4 flex justify-between items-center">
+        <h1 class="text-white text-xl font-bold">计算器</h1>
+        <button id="history-toggle" class="text-white text-xl">
+            <i class="fa fa-history"></i>
+        </button>
+    </header>
+
+    <!-- 历史记录面板 -->
+    <div id="history-panel" class="bg-calc-bg h-0 overflow-hidden transition-all duration-300">
+        <div id="history-list" class="p-4 max-h-64 overflow-y-auto">
+            <!-- 历史记录将在这里动态添加 -->
+        </div>
+        <div class="p-2 border-t border-gray-700 flex justify-center">
+            <button id="clear-history" class="text-gray-400 text-sm py-1 px-4 rounded hover:text-white">
+                清除历史
+            </button>
+        </div>
+    </div>
+
+    <!-- 计算器主体 -->
+    <main class="flex-1 flex flex-col p-4 gap-4 bg-calc-bg">
+        <!-- 显示屏 -->
+        <div class="calc-display flex flex-col h-24">
+            <div id="expression" class="text-gray-400 text-sm flex-1 flex items-end justify-end"></div>
+            <div id="display" class="text-4xl font-bold flex-1 flex items-end justify-end">0</div>
+        </div>
+
+        <!-- 按钮网格 -->
+        <div class="grid grid-cols-4 gap-4">
+            <!-- 第一行 -->
+            <button class="calc-button calc-button-function" data-action="clear">C</button>
+            <button class="calc-button calc-button-function" data-action="clear-entry">CE</button>
+            <button class="calc-button calc-button-operation" data-action="backspace">
+                <i class="fa fa-backspace"></i>
+            </button>
+            <button class="calc-button calc-button-operation" data-value="/">÷</button>
+
+            <!-- 第二行 -->
+            <button class="calc-button calc-button-number" data-value="7">7</button>
+            <button class="calc-button calc-button-number" data-value="8">8</button>
+            <button class="calc-button calc-button-number" data-value="9">9</button>
+            <button class="calc-button calc-button-operation" data-value="*">×</button>
+
+            <!-- 第三行 -->
+            <button class="calc-button calc-button-number" data-value="4">4</button>
+            <button class="calc-button calc-button-number" data-value="5">5</button>
+            <button class="calc-button calc-button-number" data-value="6">6</button>
+            <button class="calc-button calc-button-operation" data-value="-">-</button>
+
+            <!-- 第四行 -->
+            <button class="calc-button calc-button-number" data-value="1">1</button>
+            <button class="calc-button calc-button-number" data-value="2">2</button>
+            <button class="calc-button calc-button-number" data-value="3">3</button>
+            <button class="calc-button calc-button-operation" data-value="+">+</button>
+
+            <!-- 第五行 -->
+            <button class="calc-button calc-button-number col-span-2" data-value="0">0</button>
+            <button class="calc-button calc-button-number" data-value=".">.</button>
+            <button class="calc-button calc-button-function" data-action="calculate">=</button>
+        </div>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 获取DOM元素
+            const display = document.getElementById('display');
+            const expression = document.getElementById('expression');
+            const historyToggle = document.getElementById('history-toggle');
+            const historyPanel = document.getElementById('history-panel');
+            const historyList = document.getElementById('history-list');
+            const clearHistoryBtn = document.getElementById('clear-history');
+            const buttons = document.querySelectorAll('button[data-value], button[data-action]');
+
+            // 计算器状态
+            let currentInput = '0';
+            let previousInput = '';
+            let operator = null;
+            let shouldResetDisplay = false;
+            let history = JSON.parse(localStorage.getItem('calculatorHistory')) || [];
+
+            // 初始化历史记录
+            updateHistoryDisplay();
+
+            // 按钮点击事件
+            buttons.forEach(button => {
+                button.addEventListener('click', function() {
+                    // 模拟振动反馈（如果设备支持）
+                    if ('vibrate' in navigator) {
+                        navigator.vibrate(10);
+                    }
+
+                    const value = this.getAttribute('data-value');
+                    const action = this.getAttribute('data-action');
+
+                    if (value !== null) {
+                        // 数字或运算符按钮
+                        if (['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(value)) {
+                            inputNumber(value);
+                        } else if (value === '.') {
+                            inputDecimal();
+                        } else {
+                            inputOperator(value);
+                        }
+                    } else if (action !== null) {
+                        // 功能按钮
+                        handleAction(action);
+                    }
+                });
+            });
+
+            // 数字输入处理
+            function inputNumber(num) {
+                if (shouldResetDisplay) {
+                    display.textContent = num;
+                    currentInput = num;
+                    shouldResetDisplay = false;
+                } else {
+                    if (display.textContent === '0' && num !== '0') {
+                        display.textContent = num;
+                        currentInput = num;
+                    } else if (display.textContent !== '0') {
+                        display.textContent += num;
+                        currentInput += num;
+                    }
+                }
+                updateExpression();
+            }
+
+            // 小数点输入处理
+            function inputDecimal() {
+                if (shouldResetDisplay) {
+                    display.textContent = '0.';
+                    currentInput = '0.';
+                    shouldResetDisplay = false;
+                } else if (!display.textContent.includes('.')) {
+                    display.textContent += '.';
+                    currentInput += '.';
+                }
+                updateExpression();
+            }
+
+            // 运算符输入处理
+            function inputOperator(op) {
+                if (operator && !shouldResetDisplay) {
+                    // 如果已有运算符且不是新的计算开始，则先计算结果
+                    calculate();
+                }
+                
+                previousInput = currentInput;
+                operator = op;
+                shouldResetDisplay = true;
+                updateExpression();
+            }
+
+            // 功能按钮处理
+            function handleAction(action) {
+                switch (action) {
+                    case 'clear':
+                        clearAll();
+                        break;
+                    case 'clear-entry':
+                        clearEntry();
+                        break;
+                    case 'backspace':
+                        backspace();
+                        break;
+                    case 'calculate':
+                        calculate();
+                        break;
+                }
+            }
+
+            // 清除所有
+            function clearAll() {
+                currentInput = '0';
+                previousInput = '';
+                operator = null;
+                display.textContent = '0';
+                expression.textContent = '';
+                shouldResetDisplay = false;
+            }
+
+            // 清除当前输入
+            function clearEntry() {
+                currentInput = '0';
+                display.textContent = '0';
+                updateExpression();
+            }
+
+            // 退格
+            function backspace() {
+                if (shouldResetDisplay) return;
+                
+                if (display.textContent.length > 1) {
+                    display.textContent = display.textContent.slice(0, -1);
+                    currentInput = currentInput.slice(0, -1);
+                } else {
+                    display.textContent = '0';
+                    currentInput = '0';
+                }
+                updateExpression();
+            }
+
+            // 计算结果
+            function calculate() {
+                if (!operator || shouldResetDisplay) return;
+
+                const prev = parseFloat(previousInput);
+                const current = parseFloat(currentInput);
+                let result;
+
+                const expr = `${previousInput} ${getOperatorSymbol(operator)} ${currentInput}`;
+
+                try {
+                    switch (operator) {
+                        case '+':
+                            result = prev + current;
+                            break;
+                        case '-':
+                            result = prev - current;
+                            break;
+                        case '*':
+                            result = prev * current;
+                            break;
+                        case '/':
+                            if (current === 0) {
+                                throw new Error('除数不能为零');
+                            }
+                            result = prev / current;
+                            break;
+                        default:
+                            return;
+                    }
+
+                    // 处理小数点精度问题
+                    result = Math.round(result * 1000000000000) / 1000000000000;
+
+                    // 更新显示
+                    display.textContent = formatNumber(result);
+                    currentInput = result.toString();
+                    
+                    // 添加到历史记录
+                    addToHistory(expr, result.toString());
+                    
+                    // 重置状态
+                    operator = null;
+                    previousInput = '';
+                    shouldResetDisplay = true;
+                    expression.textContent = '';
+                } catch (error) {
+                    display.textContent = '错误';
+                    currentInput = '0';
+                    operator = null;
+                    previousInput = '';
+                    shouldResetDisplay = true;
+                    expression.textContent = '';
+                }
+            }
+
+            // 更新表达式显示
+            function updateExpression() {
+                if (operator && previousInput) {
+                    expression.textContent = `${previousInput} ${getOperatorSymbol(operator)}`;
+                } else {
+                    expression.textContent = '';
+                }
+            }
+
+            // 获取运算符符号
+            function getOperatorSymbol(op) {
+                switch (op) {
+                    case '+': return '+';
+                    case '-': return '-';
+                    case '*': return '×';
+                    case '/': return '÷';
+                    default: return '';
+                }
+            }
+
+            // 格式化数字显示
+            function formatNumber(num) {
+                if (num.toString().length > 12) {
+                    if (Math.abs(num) > 999999999999) {
+                        return num.toExponential(6);
+                    }
+                }
+                return num.toString();
+            }
+
+            // 添加到历史记录
+            function addToHistory(expr, result) {
+                const historyItem = {
+                    expression: expr,
+                    result: result,
+                    timestamp: new Date().toISOString()
+                };
+                
+                history.unshift(historyItem);
+                
+                // 限制历史记录数量
+                if (history.length > 50) {
+                    history = history.slice(0, 50);
+                }
+                
+                // 保存到本地存储
+                localStorage.setItem('calculatorHistory', JSON.stringify(history));
+                
+                // 更新历史记录显示
+                updateHistoryDisplay();
+            }
+
+            // 更新历史记录显示
+            function updateHistoryDisplay() {
+                historyList.innerHTML = '';
+                
+                if (history.length === 0) {
+                    historyList.innerHTML = '<div class="text-gray-500 text-center py-4">暂无历史记录</div>';
+                    return;
+                }
+                
+                history.forEach(item => {
+                    const historyItemEl = document.createElement('div');
+                    historyItemEl.className = 'history-item';
+                    
+                    const expressionEl = document.createElement('div');
+                    expressionEl.className = 'history-expression';
+                    expressionEl.textContent = item.expression;
+                    
+                    const resultEl = document.createElement('div');
+                    resultEl.className = 'history-result';
+                    resultEl.textContent = item.result;
+                    
+                    historyItemEl.appendChild(expressionEl);
+                    historyItemEl.appendChild(resultEl);
+                    
+                    // 点击历史记录项，将结果填入计算器
+                    historyItemEl.addEventListener('click', function() {
+                        display.textContent = item.result;
+                        currentInput = item.result;
+                        operator = null;
+                        previousInput = '';
+                        shouldResetDisplay = true;
+                        expression.textContent = '';
+                        
+                        // 如果历史面板是打开的，点击后关闭
+                        if (historyPanel.classList.contains('h-64')) {
+                            toggleHistoryPanel();
+                        }
+                    });
+                    
+                    historyList.appendChild(historyItemEl);
+                });
+            }
+
+            // 切换历史记录面板
+            function toggleHistoryPanel() {
+                if (historyPanel.classList.contains('h-64')) {
+                    historyPanel.classList.remove('h-64');
+                    historyPanel.classList.add('h-0');
+                } else {
+                    historyPanel.classList.remove('h-0');
+                    historyPanel.classList.add('h-64');
+                }
+            }
+
+            // 清除历史记录
+            function clearHistory() {
+                history = [];
+                localStorage.removeItem('calculatorHistory');
+                updateHistoryDisplay();
+            }
+
+            // 历史记录切换按钮事件
+            historyToggle.addEventListener('click', toggleHistoryPanel);
+            
+            // 清除历史记录按钮事件
+            clearHistoryBtn.addEventListener('click', clearHistory);
+
+            // 键盘支持
+            document.addEventListener('keydown', function(event) {
+                const key = event.key;
+                
+                // 防止默认行为
+                if (['0','1','2','3','4','5','6','7','8','9','+','-','*','/','.','Enter','=','Backspace','Escape','Delete'].includes(key)) {
+                    event.preventDefault();
+                }
+                
+                // 数字键
+                if (['0','1','2','3','4','5','6','7','8','9'].includes(key)) {
+                    inputNumber(key);
+                    highlightButton(`[data-value="${key}"]`);
+                }
+                // 运算符
+                else if (['+', '-', '*', '/'].includes(key)) {
+                    inputOperator(key);
+                    highlightButton(`[data-value="${key}"]`);
+                }
+                // 小数点
+                else if (key === '.') {
+                    inputDecimal();
+                    highlightButton('[data-value="."]');
+                }
+                // 等号和回车
+                else if (key === '=' || key === 'Enter') {
+                    calculate();
+                    highlightButton('[data-action="calculate"]');
+                }
+                // 退格
+                else if (key === 'Backspace') {
+                    backspace();
+                    highlightButton('[data-action="backspace"]');
+                }
+                // Escape或Delete清除
+                else if (key === 'Escape' || key === 'Delete') {
+                    clearAll();
+                    highlightButton('[data-action="clear"]');
+                }
+            });
+
+            // 高亮按钮效果
+            function highlightButton(selector) {
+                const button = document.querySelector(selector);
+                if (button) {
+                    button.classList.add('scale-95', 'bg-calc-button-active');
+                    setTimeout(() => {
+                        button.classList.remove('scale-95', 'bg-calc-button-active');
+                    }, 100);
+                }
+            }
+        });
+    </script>
+</body>
+</html>
